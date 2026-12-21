@@ -31,6 +31,27 @@ Deterministic (hash of each commit hash):
 - time of day: regular commits 8:00–23:00, merge commits 13:00–23:00
 - dates clamped monotonic so history never goes backwards
 
+## Examples
+
+List the history of a clone:
+
+```sh
+python3 rewrite_history.py list --repo ~/Projects/worktrees/prorab-history
+```
+
+Replace an author and check the plan:
+
+```sh
+python3 rewrite_history.py authors replace "OLD_AUTHOR" "Jane Doe" "jane.doe@example.com"
+python3 rewrite_history.py rewrite --start-date 2026-01-01 --repo ~/Projects/worktrees/prorab-history --dry-run
+```
+
+Rewrite the dates in place:
+
+```sh
+python3 rewrite_history.py rewrite --start-date 2026-01-01 --repo ~/Projects/worktrees/prorab-history
+```
+
 ## Notes
 
 - All times in `America/Los_Angeles` (PST).
