@@ -56,4 +56,6 @@ python3 rewrite_history.py rewrite --start-date 2026-01-01 --repo ~/Projects/wor
 
 - All times in `America/Los_Angeles` (PST).
 - Tags are rewritten along with the commits.
+- After a successful rewrite the old history is permanently deleted from the repository: `refs/original/` backups, all reflogs and every unreachable object. There is no undo, so work on a clone or keep a backup.
+- `rewrite` refuses to run while the repository has stashes, because the cleanup would destroy them.
 - Re-running `rewrite` re-spreads the dates, so start from a clean clone.

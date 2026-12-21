@@ -187,6 +187,21 @@ def cmd_authors(args):
         print(f"  {count:4}  {name:<30} <{email}>{suffix}")
 
 
+def drop_old_history(repo):
+    """Permanently delete the pre-rewrite commits: backup refs, reflogs, objects."""
+    refs = git(repo, "for-each-ref", "--format=delete %(refname)", "refs/original")
+    git(repo, "update-ref", "--stdin", input_text=refs)
+    git(repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+    git(repo, "gc", "--quiet", "--prune=now")
+
+
+def parse_date(text):
+    try:
+        return datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a valid YYYY-MM-DD date") from None
+
+
 def cmd_rewrite(args):
     repo = args.repo or os.getcwd()
     commits = load_commits(repo)
@@ -194,7 +209,7 @@ def cmd_rewrite(args):
         print("No commits found.")
         return
     tz = ZoneInfo(TIMEZONE)
-    start = datetime.strptime(args.start_date, "%Y-%m-%d").replace(tzinfo=tz)
+    start = args.start_date.replace(tzinfo=tz)
     now = datetime.now(tz)
     if start >= now:
         print("error: start date must be before now", file=sys.stderr)
@@ -209,6 +224,10 @@ def cmd_rewrite(args):
         print()
         print("Dry run - nothing was rewritten.")
         return
+    # stashes live in a reflog, so the cleanup below would destroy them
+    if git(repo, "stash", "list"):
+        print("error: the repository has stashes; apply or drop them first", file=sys.stderr)
+        sys.exit(2)
     # write plan to a temp file and rewrite via git filter-branch
     plan_json = {
         h: {
@@ -234,7 +253,8 @@ def cmd_rewrite(args):
         )
     finally:
         os.unlink(plan_path)
-    print(f"Rewrote {len(plan)} commits in {repo}")
+    drop_old_history(repo)
+    print(f"Rewrote {len(plan)} commits in {repo} and deleted the old history")
 
 
 def main():
@@ -254,7 +274,7 @@ def main():
     p_authors.set_defaults(func=cmd_authors)
 
     p_rewrite = sub.add_parser("rewrite", help="rewrite commit dates")
-    p_rewrite.add_argument("--start-date", required=True, help="start date YYYY-MM-DD")
+    p_rewrite.add_argument("--start-date", required=True, type=parse_date, help="start date YYYY-MM-DD")
     p_rewrite.add_argument("--repo", help="repository path (default: current directory)")
     p_rewrite.add_argument("--dry-run", action="store_true", help="print the plan without rewriting")
     p_rewrite.set_defaults(func=cmd_rewrite)
