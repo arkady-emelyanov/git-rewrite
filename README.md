@@ -1,0 +1,38 @@
+# git-rewrite
+
+Rewrite the commit dates of a repository so history spreads naturally across
+`[start-date, now]` instead of one clump.
+
+## Usage
+
+```sh
+python3 rewrite_history.py list [--repo PATH]
+python3 rewrite_history.py authors [--repo PATH]
+python3 rewrite_history.py authors replace OLD NEW EMAIL
+python3 rewrite_history.py rewrite --start-date YYYY-MM-DD [--repo PATH] [--dry-run]
+```
+
+- `list` — list commits (index, date, author, subject)
+- `authors` — list authors with commit counts
+- `authors replace OLD NEW EMAIL` — record a mapping in `authors.json`
+  (untracked; see `authors.example.json` for the format, email is required)
+- `rewrite` — rewrite author+committer dates (and mapped authors) in place;
+  `--dry-run` prints the plan without rewriting
+
+The repo defaults to the current directory; use `--repo` to target another.
+
+## Distribution model
+
+Deterministic (hash of each commit hash):
+
+- commits spread from `start-date` midnight PST to now, oldest at the start
+  and newest at now, with a per-commit random offset so the spacing is
+  irregular, not a regular grid
+- time of day: regular commits 8:00–23:00, merge commits 13:00–23:00
+- dates clamped monotonic so history never goes backwards
+
+## Notes
+
+- All times in `America/Los_Angeles` (PST).
+- Tags are rewritten along with the commits.
+- Re-running `rewrite` re-spreads the dates, so start from a clean clone.
