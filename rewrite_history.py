@@ -14,7 +14,7 @@ Distribution model ("irregular linear"):
     per-commit pseudo-random value (hash of its hash), so the spacing is
     irregular instead of a regular grid.
   - the time of day is sampled deterministically (hash of the commit hash):
-    regular commits 8:00-20:00, merge commits 13:00-23:00 (all inside 8am-11pm).
+    regular commits 8:00-23:00, merge commits 13:00-23:00.
   - dates are clamped to be monotonic so history never goes backwards.
 
 Deterministic: the same start date and the same repo always produce the
@@ -24,7 +24,6 @@ import argparse
 import hashlib
 import json
 import os
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -49,9 +48,13 @@ def git(repo, *args, input_text=None):
 
 
 def load_commits(repo):
-    out = git(repo, "log", "--reverse", "--format=%H%x00%an%x00%ae%x00%at%x00%s%x00%P")
+    # Cover the same refs as filter-branch --all, minus its own backups.
+    # --date-order guarantees parents come before children despite clock skew.
+    out = git(repo, "log", "--exclude=refs/original/*", "--all", "--date-order", "--reverse",
+              "--format=%H%x00%an%x00%ae%x00%at%x00%s%x00%P")
     commits = []
-    for line in out.splitlines():
+    # not splitlines(): it also splits on \f, \x85, etc. inside subjects
+    for line in out.split("\n"):
         parts = line.split("\x00")
         if len(parts) != 6:
             continue
@@ -84,7 +87,7 @@ def save_mapping(mapping):
 
 def hash_frac(hash_, index):
     digest = hashlib.sha256(f"{hash_}:{index}".encode()).hexdigest()
-    return int(digest[:8], 16) / 0xFFFFFFFF
+    return int(digest[:8], 16) / 0x100000000
 
 
 def build_plan(commits, start, now):
@@ -204,7 +207,7 @@ def cmd_rewrite(args):
         env["REWRITE_FILTER"] = os.path.join(SCRIPT_DIR, "commit_filter.py")
         subprocess.check_call(
             ["git", "-C", repo, "filter-branch", "--force",
-             "--env-filter", 'eval "$(python3 "$REWRITE_FILTER")"',
+             "--env-filter", 'exports=$(python3 "$REWRITE_FILTER") && eval "$exports" || exit 1',
              "--tag-name-filter", "cat",
              "--", "--all"],
             env=env,
