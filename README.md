@@ -29,7 +29,7 @@ Deterministic (hash of each commit hash):
   and newest at now, with a per-commit random offset so the spacing is
   irregular, not a regular grid
 - time of day: regular commits 8:00–23:00, merge commits 13:00–23:00
-- dates clamped monotonic so history never goes backwards
+- commits on the same day are spread over those hours in order, so history never goes backwards and timestamps do not bunch up
 
 ## Examples
 

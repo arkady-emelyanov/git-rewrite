@@ -15,7 +15,8 @@ Distribution model ("irregular linear"):
     irregular instead of a regular grid.
   - the time of day is sampled deterministically (hash of the commit hash):
     regular commits 8:00-23:00, merge commits 13:00-23:00.
-  - dates are clamped to be monotonic so history never goes backwards.
+  - commits on the same day are spread over those hours in order, so history
+    never goes backwards and timestamps do not bunch up.
 
 Deterministic: the same start date and the same repo always produce the
 same plan, except that "now" moves forward between runs.
@@ -27,7 +28,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 TIMEZONE = "America/Los_Angeles"
@@ -90,38 +91,57 @@ def hash_frac(hash_, index):
     return int(digest[:8], 16) / 0x100000000
 
 
+def spread_times(commits, lo, hi):
+    """Return one increasing datetime per commit, irregularly spaced in [lo, hi)."""
+    n = len(commits)
+    return [lo + (hi - lo) * ((k + hash_frac(c["hash"], 1)) / n) for k, c in enumerate(commits)]
+
+
+def day_times(commits, midnight, now):
+    """Return increasing datetimes for the commits that fall on one day."""
+    def at(hour):
+        return midnight.replace(hour=hour)
+
+    end = min(at(REGULAR_HOURS[1]), now)
+    if end < at(MERGE_HOURS[0] + 1):
+        # only when the whole range is today and the day is still young
+        return spread_times(commits, midnight, end)
+    # everything after a merge must be later than it, so the first merge
+    # splits the day: it and its successors use the merge hours
+    first_merge = next((k for k, c in enumerate(commits) if c["merge"]), len(commits))
+    late = spread_times(commits[first_merge:], at(MERGE_HOURS[0]), end)
+    early = spread_times(commits[:first_merge], at(REGULAR_HOURS[0]), late[0] if late else end)
+    return early + late
+
+
 def build_plan(commits, start, now):
     """Return {hash: {"date": datetime, "author_name": str, "author_email": str}}."""
     n = len(commits)
-    span = now - start
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    # leave today out while it has no room for merge hours, if there are other days
+    end = today if now.hour <= MERGE_HOURS[0] and start < today else now
+    # irregular position: base slot + per-commit offset in [0, 1); picks the day
+    days = {}
+    for i, commit in enumerate(commits):
+        pos = start + (end - start) * ((i + hash_frac(commit["hash"], 0)) / n)
+        days.setdefault(pos.replace(hour=0, minute=0, second=0, microsecond=0), []).append(commit)
     mapping = load_mapping()
     plan = {}
-    prev = start
-    for i, commit in enumerate(commits):
-        u = hash_frac(commit["hash"], 0)
-        v = hash_frac(commit["hash"], 1)
-        w = hash_frac(commit["hash"], 2)
-        x = hash_frac(commit["hash"], 3)
-        # irregular position: base slot + per-commit offset in [0, 1)
-        pos = start + span * (i + u) / n
-        pos = max(pos, prev)
-        lo, hi = MERGE_HOURS if commit["merge"] else REGULAR_HOURS
-        hour = lo + int(v * (hi - lo))
-        minute = int(w * 60)
-        second = int(x * 60)
-        dt = pos.replace(hour=hour, minute=minute, second=second, microsecond=0)
-        dt = max(dt, prev)
-        dt = min(dt, now)
-        prev = dt
-        # author mapping (name and email, email is required for new authors)
-        entry = mapping.get(commit["author_name"]) or {}
-        new_name = entry.get("name", commit["author_name"])
-        new_email = entry.get("email", commit["author_email"])
-        plan[commit["hash"]] = {
-            "date": dt,
-            "author_name": new_name,
-            "author_email": new_email,
-        }
+    prev = None
+    for midnight, group in days.items():
+        for commit, dt in zip(group, day_times(group, midnight, now)):
+            dt = dt.replace(microsecond=0)
+            if prev is not None:
+                dt = max(dt, prev + timedelta(seconds=1))
+            dt = min(dt, now.replace(microsecond=0))
+            prev = dt
+            # author mapping (name and email, email is required for new authors)
+            entry = mapping.get(commit["author_name"]) or {}
+            plan[commit["hash"]] = {
+                "date": dt,
+                "author_name": entry.get("name", commit["author_name"]),
+                "author_email": entry.get("email", commit["author_email"]),
+            }
     return plan
 
 
