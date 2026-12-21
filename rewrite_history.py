@@ -244,9 +244,16 @@ def cmd_rewrite(args):
         env = os.environ.copy()
         env["REWRITE_PLAN"] = plan_path
         env["REWRITE_FILTER"] = os.path.join(SCRIPT_DIR, "commit_filter.py")
+        msg_filter = []
+        if load_mapping():
+            # the sign-offs of replaced authors would keep their old names
+            env["REWRITE_MAPPING"] = MAPPING_PATH
+            env["REWRITE_MSG_FILTER"] = os.path.join(SCRIPT_DIR, "message_filter.py")
+            msg_filter = ["--msg-filter", 'python3 "$REWRITE_MSG_FILTER"']
         subprocess.check_call(
             ["git", "-C", repo, "filter-branch", "--force",
              "--env-filter", 'exports=$(python3 "$REWRITE_FILTER") && eval "$exports" || exit 1',
+             *msg_filter,
              "--tag-name-filter", "cat",
              "--", "--all"],
             env=env,
